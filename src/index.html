@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>房小匠 HomeSmith</title>
+<link rel="stylesheet" href="./styles/main.css">
+</head>
+<body>
+
+<!-- 顶部工具栏 -->
+<div class="topbar">
+  <span class="logo" data-i18n="app.title">房小匠 HomeSmith</span>
+  <div class="sep"></div>
+  <label data-i18n="app.toolbar.scale">比例尺:</label>
+  <span style="font-size:12px" data-i18n="app.toolbar.gridUnit">1格=</span>
+  <input type="number" id="scaleValue" value="0.5" min="0.1" max="10" step="0.1">
+  <span style="font-size:12px" data-i18n="app.toolbar.meter">米</span>
+  <div class="sep"></div>
+  <label data-i18n="app.toolbar.grid">网格:</label>
+  <input type="number" id="gridSize" value="20" min="10" max="50" step="5" style="width:50px">
+  <span style="font-size:12px" data-i18n="app.toolbar.px">px</span>
+  <div class="sep"></div>
+  <button id="btnSnap" title="吸附网格 (Shift临时禁用)" data-i18n-title="tip.snap">吸附: 关</button>
+  <div class="sep"></div>
+  <label data-i18n="app.toolbar.zoom">缩放:</label>
+  <button id="btnZoomOut" title="缩小 (Ctrl+-)" data-i18n-title="tip.zoomOut">－</button>
+  <span id="zoomLevel" style="font-size:12px;min-width:40px;text-align:center">100%</span>
+  <button id="btnZoomIn" title="放大 (Ctrl++)" data-i18n-title="tip.zoomIn">＋</button>
+  <button id="btnZoomFit" title="重置缩放" data-i18n="app.toolbar.zoomReset" data-i18n-title="tip.zoomReset">1:1</button>
+  <button id="btnCenter" title="居中显示所有图形" data-i18n="app.toolbar.center" data-i18n-title="tip.center">居中</button>
+  <div class="right">
+    <button id="btnUndo" disabled data-i18n="app.toolbar.undo">撤销</button>
+    <button id="btnRedo" disabled data-i18n="app.toolbar.redo">重做</button>
+    <button id="btnClear" data-i18n="app.toolbar.clear">清空</button>
+    <div class="export-dropdown">
+      <button id="btnExport" data-i18n="app.toolbar.export">导出</button>
+      <div class="export-menu" id="exportMenu">
+        <div class="export-menu-item" id="menuExportPNG" data-i18n="app.toolbar.exportPNG">导出PNG</div>
+        <div class="export-menu-item" id="menuExportSVG" data-i18n="app.toolbar.exportSVG">导出SVG</div>
+        <div class="export-menu-item" id="menuExportPDF" data-i18n="app.toolbar.exportPDF">导出PDF</div>
+      </div>
+    </div>
+    <button id="btnPrint" data-i18n="app.toolbar.print">打印</button>
+    <button id="btnSync" data-i18n="cloudSync" data-i18n-title="cloudSync">云同步</button>
+    <div class="export-dropdown" id="moreDropdown">
+      <button id="btnMore" title="更多选项">…</button>
+      <div class="export-menu" id="moreMenu">
+        <div class="export-menu-item" id="menuLang">中/EN</div>
+        <div class="export-menu-item" id="menuSync" data-i18n="cloudService">云服务</div>
+        <div class="export-menu-sep"></div>
+        <div class="export-menu-item" id="menuGuide" data-i18n="app.toolbar.guide">📖 操作指南</div>
+        <div class="export-menu-item" id="menuAbout" data-i18n="app.toolbar.about">关于</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 主体 -->
+<div class="main">
+  <!-- 左侧工具栏 -->
+  <div class="toolbar" id="sidebar">
+    <button class="panel-toggle panel-toggle-left" id="btnToggleSidebar" title="折叠侧边栏">◀</button>
+    <!-- 项目信息区 -->
+    <div class="project-section">
+      <div class="project-header">
+        <span class="project-header-icon"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 1L1 7h2v7h4v-4h2v4h4V7h2L8 1z" fill="#888"/></svg></span>
+        <span class="project-header-title" data-i18n="project.title">项目</span>
+        <button class="proj-add-btn" id="btnNewProject" title="新建项目" data-i18n-title="tip.newProject">
+          <svg viewBox="0 0 16 16" width="12" height="12"><line x1="8" y1="1" x2="8" y2="15" stroke="currentColor" stroke-width="2"/><line x1="1" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+        <button class="proj-add-btn" id="btnExportProject" title="导出项目" data-i18n-title="tip.exportProject">
+          <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 10v3h10v-3M8 2v9M5 8l3 3 3-3" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+        </button>
+        <button class="proj-add-btn" id="btnImportProject" title="导入项目" data-i18n-title="tip.importProject">
+          <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 13v-3h10v3M8 14V5M5 8l3-3 3 3" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+        </button>
+        <input type="file" id="importFileInput" accept=".json" style="display:none">
+      </div>
+      <div class="project-list" id="projectList"></div>
+    </div>
+    <!-- 工具面板 -->
+    <div class="tool-panel">
+    <button class="tool-btn active" data-tool="select" title="选择 (V)" data-i18n-title="tip.select">
+      <svg viewBox="0 0 24 24"><path d="M5 3l14 9-7 2-3 7z"/></svg>
+      <span>选择</span>
+    </button>
+    <button class="tool-btn" data-tool="rect" title="矩形 (R)" data-i18n-title="tip.rect">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/></svg>
+      <span>矩形</span>
+    </button>
+    <button class="tool-btn" data-tool="line" title="线条 (L)" data-i18n-title="tip.line">
+      <svg viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="4"/></svg>
+      <span>线条</span>
+    </button>
+    <button class="tool-btn" data-tool="arrow" title="箭头 (A)" data-i18n-title="tip.arrow">
+      <svg viewBox="0 0 24 24"><line x1="4" y1="20" x2="18" y2="6"/><polygon points="18,6 10,10 14,14"/></svg>
+      <span>箭头</span>
+    </button>
+    <button class="tool-btn" data-tool="circle" title="椭圆 (C)" data-i18n-title="tip.circle">
+      <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="6"/></svg>
+      <span>椭圆</span>
+    </button>
+    <button class="tool-btn" data-tool="triangle" title="三角形 (G)" data-i18n-title="tip.triangle">
+      <svg viewBox="0 0 24 24"><polygon points="12,3 22,21 2,21"/></svg>
+      <span>三角形</span>
+    </button>
+    <button class="tool-btn" data-tool="polygon" title="多边形 (P)" data-i18n-title="tip.polygon">
+      <svg viewBox="0 0 24 24"><polygon points="12,2 22,8 20,18 8,20 2,14"/></svg>
+      <span>多边形</span>
+    </button>
+    <button class="tool-btn" data-tool="text" title="文字 (T)" data-i18n-title="tip.text">
+      <svg viewBox="0 0 24 24"><path d="M5 4h14M12 4v16M8 20h8" stroke-width="2"/></svg>
+      <span>文字</span>
+    </button>
+    <div class="tool-sep"></div>
+    <button class="tool-btn" data-tool="measure" title="测距 (M)" data-i18n-title="tip.measure">
+      <svg viewBox="0 0 24 24"><path d="M2 20h20M5 17v3M19 17v3M6 12h12M6 12v5M18 12v5" stroke-width="1.8"/><path d="M6 12l3-3 3 3 3-3 3 3" stroke-width="1.5" fill="none"/></svg>
+      <span>测距</span>
+    </button>
+    <div class="tool-sep"></div>
+    <button class="tool-btn" data-tool="dimension" title="标注 (U)" data-i18n-title="tip.dimension">
+      <svg viewBox="0 0 24 24"><line x1="3" y1="8" x2="21" y2="8" stroke-width="1.8"/><line x1="3" y1="4" x2="3" y2="12" stroke-width="1.5"/><line x1="21" y1="4" x2="21" y2="12" stroke-width="1.5"/><polygon points="3,8 6,5 6,11"/><polygon points="21,8 18,5 18,11"/></svg>
+      <span>标注</span>
+    </button>
+    <div class="tool-sep"></div>
+    <button class="tool-btn" data-tool="wall" title="墙体 (W)" data-i18n-title="tip.wall">
+      <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="1" fill="none" stroke-width="2"/><line x1="2" y1="12" x2="22" y2="12" stroke-width="1.5"/></svg>
+      <span>墙体</span>
+      <input type="number" id="wallThickness" value="0.24" min="0.05" max="1" step="0.01" style="width:54px;font-size:10px;padding:1px 2px;margin-left:auto;border:1px solid #ddd;border-radius:2px;background:#fff;color:#333" title="墙厚(m)" data-i18n-title="tip.wallThickness">
+    </button>
+    <div class="tool-sep"></div>
+    <button class="tool-btn" data-tool="door" title="门 (D)" data-i18n-title="tip.door">
+      <svg viewBox="0 0 24 24"><line x1="5" y1="4" x2="5" y2="20" stroke-width="2"/><path d="M5 20 L18 20" stroke-width="1.8"/><path d="M5 4 A15 15 0 0 1 18 20" fill="none" stroke-width="1.5"/></svg>
+      <span>门</span>
+    </button>
+    <button class="tool-btn" data-tool="window" title="窗户 (N)" data-i18n-title="tip.window">
+      <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" stroke-width="1.8" fill="none"/><line x1="12" y1="7" x2="12" y2="17" stroke-width="1.2"/><line x1="3" y1="12" x2="21" y2="12" stroke-width="1.2"/></svg>
+      <span>窗户</span>
+    </button>
+    </div>
+    <!-- 图层面板 -->
+    <div class="layer-section" id="layerSection">
+      <div class="layer-header">
+        <span class="layer-header-title">图层</span>
+        <span class="layer-count" id="layerCount">0</span>
+      </div>
+      <div class="layer-list" id="layerList"></div>
+    </div>
+  </div>
+
+  <!-- 画布 -->
+  <div class="canvas-wrap tool-select" id="canvasWrap">
+    <canvas id="canvas"></canvas>
+    <div class="text-input-overlay" id="textInputOverlay" contenteditable="true" style="display:none"></div>
+  </div>
+
+  <!-- 属性面板 -->
+  <div class="props" id="propsPanel">
+    <button class="panel-toggle panel-toggle-right" id="btnToggleProps" title="折叠属性面板">▶</button>
+    <h3 data-i18n="props.title">属性</h3>
+    <div class="no-select" id="noSelect" data-i18n="props.noSelect">选中图形后可编辑属性<br>拖拽空白处可框选多个</div>
+    <div id="propsContent" style="display:none; display:flex; flex-direction:column; gap:10px;">
+      <div class="field" id="fillColorField">
+        <label data-i18n="props.fillColor">填充颜色</label>
+        <div class="color-picker" id="fillPicker">
+          <div class="swatches" id="fillSwatches"></div>
+          <div class="custom-row">
+            <span data-i18n="props.customColor">自定义</span>
+            <input type="color" id="fillColor" value="#e8d4b8">
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label data-i18n="props.strokeColor">边框颜色</label>
+        <div class="color-picker" id="strokePicker">
+          <div class="swatches" id="strokeSwatches"></div>
+          <div class="custom-row">
+            <span data-i18n="props.customColor">自定义</span>
+            <input type="color" id="strokeColor" value="#333333">
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label data-i18n="props.lineWidth">线宽</label>
+        <select id="lineWidth">
+          <option value="1">1px</option>
+          <option value="2" selected>2px</option>
+          <option value="3">3px</option>
+          <option value="4">4px</option>
+          <option value="5">5px</option>
+        </select>
+      </div>
+      <div class="field">
+        <label data-i18n="props.lineStyle">线条样式</label>
+        <select id="propLineStyle">
+          <option value="solid" data-i18n="props.solid">实线</option>
+          <option value="dashed" data-i18n="props.dashed">虚线</option>
+        </select>
+      </div>
+      <div class="field">
+        <div style="display:flex">
+          <div class="checkbox-row" style="flex:1">
+            <input type="checkbox" id="showLabel" checked>
+            <label for="showLabel" data-i18n="props.showLabel">显示标注</label>
+          </div>
+          <div class="checkbox-row" style="flex:1">
+            <input type="checkbox" id="locked">
+            <label for="locked" data-i18n="props.locked">锁定</label>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label data-i18n="props.position">位置 (米)</label>
+        <div style="display:flex;gap:4px">
+          <input type="number" id="propX" step="0.1" style="width:50%">
+          <input type="number" id="propY" step="0.1" style="width:50%">
+        </div>
+      </div>
+      <div class="field" id="sizeField">
+        <label data-i18n="props.size">尺寸 (米)</label>
+        <div style="display:flex;gap:4px">
+          <input type="number" id="propW" step="0.1" style="width:50%" placeholder="宽">
+          <input type="number" id="propH" step="0.1" style="width:50%" placeholder="高">
+        </div>
+      </div>
+      <div class="field" id="angleField" style="display:none">
+        <label data-i18n="props.angle">角度 (度)</label>
+        <input type="number" id="propAngle" step="1" min="-180" max="180">
+      </div>
+      <div class="field" id="rotationField" style="display:none">
+        <label data-i18n="props.rotation">旋转角度 (度)</label>
+        <input type="number" id="propRotation" step="1" min="-180" max="180">
+      </div>
+      <div class="field" id="textSizeField" style="display:none">
+        <label data-i18n="props.textSize">文字大小 (px)</label>
+        <input type="number" id="propTextSize" value="14" min="8" max="72">
+      </div>
+      <div class="field" id="textFontField" style="display:none">
+        <label data-i18n="props.textFont">字体</label>
+        <select id="propFontFamily">
+          <option value="Microsoft YaHei">微软雅黑</option>
+          <option value="SimSun">宋体</option>
+          <option value="SimHei">黑体</option>
+          <option value="KaiTi">楷体</option>
+          <option value="Arial">Arial</option>
+          <option value="sans-serif">无衬线</option>
+          <option value="serif">衬线</option>
+        </select>
+      </div>
+      <div class="field" id="textStyleField" style="display:none">
+        <div style="display:flex;gap:16px">
+          <div class="checkbox-row">
+            <input type="checkbox" id="propBold">
+            <label for="propBold"><b>B</b> <span data-i18n="props.textBold">加粗</span></label>
+          </div>
+          <div class="checkbox-row">
+            <input type="checkbox" id="propItalic">
+            <label for="propItalic"><i>I</i> <span data-i18n="props.textItalic">斜体</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="field" id="textBoxSizeField" style="display:none">
+        <label data-i18n="props.textBoxSize">文本框尺寸 (px, 0=自动)</label>
+        <div style="display:flex;gap:4px">
+          <input type="number" id="propBoxW" step="1" min="0" value="0" placeholder="宽" style="width:50%">
+          <input type="number" id="propBoxH" step="1" min="0" value="0" placeholder="高" style="width:50%">
+        </div>
+      </div>
+      <div class="field" id="editTextField" style="display:none">
+        <button id="btnEditText" data-i18n="props.editText" style="width:100%;padding:6px;border:1px solid #1a73e8;border-radius:3px;background:#e8f0fe;color:#1a73e8;cursor:pointer;font-family:inherit;font-size:12px">编辑文字内容</button>
+      </div>
+      <div class="info-text" id="labelInfo"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 状态栏 -->
+<div class="statusbar">
+  <span id="statusTool">工具: 选择</span>
+  <span id="statusCoord">坐标: 0, 0 米</span>
+  <span id="statusZoom">缩放: 100%</span>
+  <span id="statusCount">图形: 0</span>
+  <span id="statusStorage" style="margin-left:12px;opacity:0.8"></span>
+  <span id="statusTrial" style="margin-left:12px;opacity:0.8"></span>
+</div>
+
+<!-- 确认对话框 -->
+<div class="modal-overlay hidden" id="modalOverlay">
+  <div class="modal-box">
+    <h3 id="modalTitle"><span></span><button class="modal-close" title="关闭" onclick="hideModal()">✕</button></h3>
+    <div class="modal-msg" id="modalMsg"></div>
+    <div class="modal-btns" id="modalBtns"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/cos-js-sdk-v5/dist/cos-js-sdk-v5.min.js"></script>
+<script src="/js/license.js"></script>
+<script src="/js/i18n.js"></script>
+<script src="/js/projects.js"></script>
+<script src="/js/export.js"></script>
+<script src="/js/templates.js"></script>
+<script src="/js/sync.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
