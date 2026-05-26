@@ -5,6 +5,8 @@ const wrap = document.getElementById('canvasWrap');
 
 let shapes = [];
 let selectedIds = new Set();
+let selectedGroupChild = null;  // 组内单独选中的子图形引用
+let _selectedGroup = null;      // 子图形所属的组引用
 let currentTool = 'select';
 let currentLineStyle = 'solid';
 let nextId = 1;
@@ -683,6 +685,29 @@ canvas.addEventListener('mousedown', e => {
   }
 
   if (currentTool === 'select') {
+    // 先检测组内子图形的缩放手柄
+    if (selectedGroupChild && _selectedGroup) {
+      if (!selectedGroupChild.locked) {
+        const handle = hitTestHandle(pos.x, pos.y, selectedGroupChild);
+        if (handle === 'rotate') {
+          isRotating = true;
+          rotateTarget = selectedGroupChild;
+          rotateCenter = shapeCenter(selectedGroupChild);
+          rotateStartAngle = Math.atan2(pos.y - rotateCenter.y, pos.x - rotateCenter.x) * 180 / Math.PI;
+          rotateStartRotation = selectedGroupChild.rotation || 0;
+          saveState();
+          return;
+        }
+        if (handle) {
+          isResizing = true;
+          resizeHandle = handle;
+          resizeStart = { mouseX: pos.x, mouseY: pos.y, shape: JSON.parse(JSON.stringify(selectedGroupChild)) };
+          saveState();
+          return;
+        }
+      }
+    }
+
     // 先检测缩放手柄（仅单选时）
     if (selectedIds.size === 1) {
       const sel = singleSelected();
@@ -709,9 +734,37 @@ canvas.addEventListener('mousedown', e => {
 
     const hit = hitTest(pos.x, pos.y);
     if (hit) {
-      if (!selectedIds.has(hit.id)) {
-        selectedIds.clear();
-        selectedIds.add(hit.id);
+      if (hit.type === 'group' && selectedIds.has(hit.id)) {
+        // 组已选中，尝试选中组内子图形
+        const child = hitTestGroupChild(pos.x, pos.y, hit);
+        if (child) {
+          selectedGroupChild = child;
+          _selectedGroup = hit;
+          isDragging = true;
+          dragStateSaved = false;
+          wrap.classList.add('dragging');
+          dragOffsets = {};
+          if (child.type === 'polygon' && child.points) {
+            const b = getPolygonBounds(child.points);
+            dragOffsets[child.id] = { dx: pos.x - b.x, dy: pos.y - b.y };
+          } else {
+            dragOffsets[child.id] = { dx: pos.x - child.x, dy: pos.y - child.y };
+          }
+          updatePropsPanel();
+          render();
+          return;
+        }
+        // 点击了组的空白区域，取消子图形选中
+        selectedGroupChild = null;
+        _selectedGroup = null;
+      } else {
+        // 非组或新图形，清除子图形选中
+        selectedGroupChild = null;
+        _selectedGroup = null;
+        if (!selectedIds.has(hit.id)) {
+          selectedIds.clear();
+          selectedIds.add(hit.id);
+        }
       }
       const movables = getSelectedShapes().filter(s => !s.locked);
       if (movables.length) {
@@ -731,6 +784,8 @@ canvas.addEventListener('mousedown', e => {
     } else {
       // 开始框选
       selectedIds.clear();
+      selectedGroupChild = null;
+      _selectedGroup = null;
       isMarquee = true;
       marqueeStart = { x: pos.x, y: pos.y };
       marqueeEnd = { x: pos.x, y: pos.y };
@@ -890,7 +945,27 @@ canvas.addEventListener('mousemove', e => {
     return;
   }
 
-  if (currentTool === 'select' && isResizing && selectedIds.size === 1) {
+  if (currentTool === 'select' && isResizing) {
+    // 组内子图形的缩放
+    if (selectedGroupChild && _selectedGroup) {
+      const s = selectedGroupChild;
+      let lpos = pos, lstart = resizeStart;
+      if (isRotatable(s) && s.rotation) {
+        lpos = worldToLocal(pos.x, pos.y, s);
+        lstart = { mouseX: worldToLocal(resizeStart.mouseX, resizeStart.mouseY, s).x,
+                   mouseY: worldToLocal(resizeStart.mouseX, resizeStart.mouseY, s).y,
+                   shape: resizeStart.shape };
+      }
+      const dx = lpos.x - lstart.mouseX;
+      const dy = lpos.y - lstart.mouseY;
+      resizeChildShape(s, lstart, resizeHandle, dx, dy, lpos);
+      var nb = computeGroupBounds(_selectedGroup.children);
+      _selectedGroup.x = nb.x; _selectedGroup.y = nb.y; _selectedGroup.width = nb.w; _selectedGroup.height = nb.h;
+      updatePropsPanel();
+      render();
+      return;
+    }
+    if (selectedIds.size === 1) {
     const s = singleSelected();
     if (!s) return;
     // For rotated shapes, transform positions to local space
@@ -1006,11 +1081,44 @@ canvas.addEventListener('mousemove', e => {
     updatePropsPanel();
     render();
     return;
+    } // end if (selectedIds.size === 1)
   }
 
-  if (currentTool === 'select' && isDragging && selectedIds.size > 0) {
-    if (!dragStateSaved) { saveState(); dragStateSaved = true; }
+  if (currentTool === 'select' && isDragging) {
     const snapPos = snapToGrid(pos.x, pos.y, e.shiftKey);
+    // 拖拽组内子图形
+    if (selectedGroupChild && _selectedGroup) {
+      if (!dragStateSaved) { saveState(); dragStateSaved = true; }
+      const s = selectedGroupChild;
+      const off = dragOffsets[s.id];
+      if (off && !s.locked) {
+        if (s.type === 'line' || s.type === 'arrow' || s.type === 'door' || s.type === 'dimension') {
+          const ndx = snapPos.x - off.dx;
+          const ndy = snapPos.y - off.dy;
+          const movedx = ndx - s.x, movedy = ndy - s.y;
+          s.x = ndx; s.y = ndy;
+          s.x2 += movedx; s.y2 += movedy;
+        } else if (s.type === 'polygon' && s.points) {
+          const b = getPolygonBounds(s.points);
+          const newX = snapPos.x - off.dx;
+          const newY = snapPos.y - off.dy;
+          const movedx2 = newX - b.x, movedy2 = newY - b.y;
+          s.points.forEach(p => { p.x += movedx2; p.y += movedy2; });
+        } else {
+          s.x = snapPos.x - off.dx;
+          s.y = snapPos.y - off.dy;
+        }
+        // 重新计算组的包围盒
+        var nb = computeGroupBounds(_selectedGroup.children);
+        _selectedGroup.x = nb.x; _selectedGroup.y = nb.y; _selectedGroup.width = nb.w; _selectedGroup.height = nb.h;
+      }
+      updatePropsPanel();
+      render();
+      return;
+    }
+    // 拖拽普通图形
+    if (selectedIds.size > 0) {
+    if (!dragStateSaved) { saveState(); dragStateSaved = true; }
     getSelectedShapes().filter(s => !s.locked).forEach(s => {
       const off = dragOffsets[s.id];
       if (!off) return;
@@ -1056,14 +1164,21 @@ canvas.addEventListener('mousemove', e => {
     updatePropsPanel();
     render();
     return;
+    } // end if (selectedIds.size > 0)
   }
 
   // 手柄光标
-  if (currentTool === 'select' && !isDragging && !isResizing && selectedIds.size === 1) {
-    const sel = singleSelected();
-    if (sel) {
-      const handle = hitTestHandle(pos.x, pos.y, sel);
+  if (currentTool === 'select' && !isDragging && !isResizing) {
+    // 组内子图形的手柄光标
+    if (selectedGroupChild && _selectedGroup) {
+      const handle = hitTestHandle(pos.x, pos.y, selectedGroupChild);
       canvas.style.cursor = handle ? handleCursors[handle] : '';
+    } else if (selectedIds.size === 1) {
+      const sel = singleSelected();
+      if (sel) {
+        const handle = hitTestHandle(pos.x, pos.y, sel);
+        canvas.style.cursor = handle ? handleCursors[handle] : '';
+      }
     }
   }
 
@@ -1314,6 +1429,29 @@ canvas.addEventListener('touchend', e => { e.preventDefault(); canvas.dispatchEv
 
 // ============== 方向键移动 ==============
 function moveSelected(key, shift) {
+  // 组内子图形的方向键移动
+  if (selectedGroupChild && _selectedGroup) {
+    saveState();
+    const step = shift ? 1 : getGridSize();
+    let dx = 0, dy = 0;
+    if (key === 'arrowleft') dx = -step;
+    else if (key === 'arrowright') dx = step;
+    else if (key === 'arrowup') dy = -step;
+    else if (key === 'arrowdown') dy = step;
+    const s = selectedGroupChild;
+    if (s.type === 'line' || s.type === 'arrow' || s.type === 'door' || s.type === 'dimension') {
+      s.x += dx; s.y += dy; s.x2 += dx; s.y2 += dy;
+    } else if (s.type === 'polygon' && s.points) {
+      s.points.forEach(function(p) { p.x += dx; p.y += dy; });
+    } else {
+      s.x += dx; s.y += dy;
+    }
+    var nb = computeGroupBounds(_selectedGroup.children);
+    _selectedGroup.x = nb.x; _selectedGroup.y = nb.y; _selectedGroup.width = nb.w; _selectedGroup.height = nb.h;
+    updatePropsPanel();
+    render();
+    return;
+  }
   if (selectedIds.size === 0) return;
   const movables = getSelectedShapes().filter(s => !s.locked);
   if (!movables.length) return;
@@ -1327,6 +1465,14 @@ function moveSelected(key, shift) {
   movables.forEach(s => {
     if (s.type === 'line' || s.type === 'arrow' || s.type === 'dimension') { s.x += dx; s.y += dy; s.x2 += dx; s.y2 += dy; }
     else if (s.type === 'polygon' && s.points) { s.points.forEach(p => { p.x += dx; p.y += dy; }); }
+    else if (s.type === 'group') {
+      s.x += dx; s.y += dy;
+      s.children.forEach(function(c) {
+        if (c.type === 'line' || c.type === 'arrow' || c.type === 'door' || c.type === 'dimension') { c.x += dx; c.y += dy; c.x2 += dx; c.y2 += dy; }
+        else if (c.type === 'polygon' && c.points) { c.points.forEach(function(p) { p.x += dx; p.y += dy; }); }
+        else { c.x += dx; c.y += dy; }
+      });
+    }
     else { s.x += dx; s.y += dy; }
   });
   updatePropsPanel();
@@ -1363,6 +1509,25 @@ canvas.addEventListener('dblclick', e => {
 
 // ============== 删除选中 ==============
 function deleteSelected() {
+  // 删除组内子图形
+  if (selectedGroupChild && _selectedGroup) {
+    saveState();
+    _selectedGroup.children = _selectedGroup.children.filter(function(c) { return c !== selectedGroupChild; });
+    // 重新计算组的包围盒
+    if (_selectedGroup.children.length > 0) {
+      var nb = computeGroupBounds(_selectedGroup.children);
+      _selectedGroup.x = nb.x; _selectedGroup.y = nb.y; _selectedGroup.width = nb.w; _selectedGroup.height = nb.h;
+    } else {
+      // 组内没有子图形了，删除组
+      shapes = shapes.filter(function(s) { return s.id !== _selectedGroup.id; });
+      selectedIds.delete(_selectedGroup.id);
+    }
+    selectedGroupChild = null; _selectedGroup = null;
+    updatePropsPanel();
+    render();
+    document.getElementById('statusCount').textContent = t('status.count') + ': ' + shapes.length;
+    return;
+  }
   if (selectedIds.size === 0) return;
   if (editingTextId !== null && selectedIds.has(editingTextId)) commitTextEdit();
   saveState();
@@ -1415,6 +1580,7 @@ function groupShapes() {
   var sel = getSelectedShapes();
   if (sel.length < 2) return;
   saveState();
+  selectedGroupChild = null; _selectedGroup = null;
   var children = sel.map(function(s) { return JSON.parse(JSON.stringify(s)); });
   var bounds = computeGroupBounds(children);
   // Remove original shapes
@@ -1435,10 +1601,10 @@ function ungroupShapes() {
   var s = singleSelected();
   if (!s || s.type !== 'group') return;
   saveState();
-  // Add children back to shapes
-  s.children.forEach(function(c) { shapes.push(c); });
+  selectedGroupChild = null; _selectedGroup = null;
+  // Add children back to shapes and select them
+  s.children.forEach(function(c) { shapes.push(c); selectedIds.add(c.id); });
   shapes = shapes.filter(function(x) { return x.id !== s.id; });
-  selectedIds.clear();
   updatePropsPanel(); render();
 }
 function flattenGroup(s) {
@@ -1454,6 +1620,14 @@ function hitTestGroup(gx, gy, group) {
     else if (hitTestShape(gx, gy, c)) return true;
   }
   return false;
+}
+function hitTestGroupChild(gx, gy, group) {
+  for (var i = group.children.length - 1; i >= 0; i--) {
+    var c = group.children[i];
+    if (c.type === 'group') { var nested = hitTestGroupChild(gx, gy, c); if (nested) return nested; }
+    else if (hitTestShape(gx, gy, c)) return c;
+  }
+  return null;
 }
 function hitTestShape(x, y, s) {
   // Simplified hit test for a single shape (used by groups)
@@ -1749,6 +1923,140 @@ function localToWorld(lx, ly, s) {
   };
 }
 
+// 绘制组内子图形的选中边框和手柄
+function drawChildSelection(s) {
+  const off = 3 / zoomLevel;
+  ctx.save();
+  if (isRotatable(s) && s.rotation) {
+    const c = shapeCenter(s);
+    ctx.translate(c.x, c.y);
+    ctx.rotate(s.rotation * Math.PI / 180);
+    ctx.translate(-c.x, -c.y);
+  }
+  // 选中虚线框
+  ctx.setLineDash([4 / zoomLevel, 3 / zoomLevel]);
+  ctx.strokeStyle = '#1a73e8';
+  ctx.lineWidth = 1.5 / zoomLevel;
+  if (s.type === 'rect' || s.type === 'wall' || s.type === 'window') {
+    ctx.strokeRect(s.x - off, s.y - off, s.width + off * 2, s.height + off * 2);
+  } else if (s.type === 'circle') {
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y, (s.rx || 1) + off, (s.ry || 1) + off, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (s.type === 'triangle') {
+    ctx.strokeRect(s.x - off, s.y - off, s.width + off * 2, s.height + off * 2);
+  } else if (s.type === 'text') {
+    const tb = getTextBounds(s);
+    ctx.strokeRect(s.x - off, s.y - off, tb.tw + off * 2, tb.th + off * 2);
+  } else if (s.type === 'polygon' && s.points) {
+    const ub = getPolygonBounds(s.points);
+    ctx.strokeRect(ub.x - off, ub.y - off, ub.width + off * 2, ub.height + off * 2);
+  } else if (s.type === 'door' || s.type === 'line' || s.type === 'arrow' || s.type === 'dimension') {
+    const minX = Math.min(s.x, s.x2 || s.x) - off;
+    const minY = Math.min(s.y, s.y2 || s.y) - off;
+    const w = Math.abs((s.x2 || s.x) - s.x) + off * 2;
+    const h = Math.abs((s.y2 || s.y) - s.y) + off * 2;
+    ctx.strokeRect(minX, minY, Math.max(w, off * 2), Math.max(h, off * 2));
+  }
+  if (isRotatable(s)) ctx.restore();
+  // 手柄
+  ctx.setLineDash([]);
+  const hs = 4 / zoomLevel;
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = '#1a73e8';
+  ctx.lineWidth = 1.5 / zoomLevel;
+  if (s.type === 'line' || s.type === 'arrow' || s.type === 'door' || s.type === 'dimension') {
+    ctx.beginPath(); ctx.arc(s.x, s.y, hs, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(s.x2, s.y2, hs, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else {
+    for (const h of getHandles(s)) {
+      if (h.id === 'rotate') {
+        const c = shapeCenter(s);
+        const topY = (s.type === 'polygon' && s.points) ? getPolygonBounds(s.points).y : s.y;
+        const topLocal = { x: c.x, y: topY };
+        const topWorld = s.rotation ? localToWorld(topLocal.x, topLocal.y, s) : topLocal;
+        ctx.beginPath();
+        ctx.moveTo(topWorld.x, topWorld.y);
+        ctx.lineTo(h.x, h.y);
+        ctx.strokeStyle = '#1a73e8';
+        ctx.lineWidth = 1 / zoomLevel;
+        ctx.stroke();
+        ctx.fillStyle = '#1a73e8';
+        ctx.beginPath(); ctx.arc(h.x, h.y, hs, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillRect(h.x - hs, h.y - hs, hs * 2, hs * 2);
+        ctx.strokeRect(h.x - hs, h.y - hs, hs * 2, hs * 2);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// 组内子图形缩放逻辑
+function resizeChildShape(s, lstart, handle, dx, dy, lpos) {
+  if (s.type === 'rect' || s.type === 'wall') {
+    const rs = lstart.shape;
+    let nx = rs.x, ny = rs.y, nw = rs.width, nh = rs.height;
+    if (handle.includes('l')) { nx = rs.x + dx; nw = rs.width - dx; }
+    if (handle.includes('r')) { nw = rs.width + dx; }
+    if (handle.includes('t')) { ny = rs.y + dy; nh = rs.height - dy; }
+    if (handle.includes('b')) { nh = rs.height + dy; }
+    if (nw < 0) { nx += nw; nw = -nw; }
+    if (nh < 0) { ny += nh; nh = -nh; }
+    s.x = nx; s.y = ny; s.width = Math.max(1, nw); s.height = Math.max(1, nh);
+  } else if (s.type === 'circle') {
+    if (handle === 'e' || handle === 'w') { s.rx = Math.max(1, Math.abs(lpos.x - s.x)); }
+    else if (handle === 'n' || handle === 's') { s.ry = Math.max(1, Math.abs(lpos.y - s.y)); }
+    else { s.rx = Math.max(1, Math.abs(lpos.x - s.x)); s.ry = Math.max(1, Math.abs(lpos.y - s.y)); }
+  } else if (s.type === 'line' || s.type === 'arrow' || s.type === 'door' || s.type === 'dimension') {
+    if (handle === 'p1') { s.x = lpos.x; s.y = lpos.y; }
+    else if (handle === 'p2') { s.x2 = lpos.x; s.y2 = lpos.y; }
+  } else if (s.type === 'triangle') {
+    const rs = lstart.shape;
+    let nx = rs.x, ny = rs.y, nw = rs.width, nh = rs.height;
+    if (handle.includes('l')) { nx = rs.x + dx; nw = rs.width - dx; }
+    if (handle.includes('r')) { nw = rs.width + dx; }
+    if (handle.includes('t')) { ny = rs.y + dy; nh = rs.height - dy; }
+    if (handle.includes('b')) { nh = rs.height + dy; }
+    if (nw < 0) { nx += nw; nw = -nw; }
+    if (nh < 0) { ny += nh; nh = -nh; }
+    s.x = nx; s.y = ny; s.width = Math.max(1, nw); s.height = Math.max(1, nh);
+  } else if (s.type === 'polygon' && s.points) {
+    const rs = lstart.shape;
+    const ob = getPolygonBounds(rs.points);
+    let nx = ob.x, ny = ob.y, nw = ob.width, nh = ob.height;
+    if (handle.includes('l')) { nx = ob.x + dx; nw = ob.width - dx; }
+    if (handle.includes('r')) { nw = ob.width + dx; }
+    if (handle.includes('t')) { ny = ob.y + dy; nh = ob.height - dy; }
+    if (handle.includes('b')) { nh = ob.height + dy; }
+    if (nw < 1) nw = 1; if (nh < 1) nh = 1;
+    const sx = nw / ob.width, sy = nh / ob.height;
+    const offx = nx - ob.x * sx, offy = ny - ob.y * sy;
+    s.points = rs.points.map(function(p) { return { x: p.x * sx + offx, y: p.y * sy + offy }; });
+  } else if (s.type === 'window') {
+    const rs = lstart.shape;
+    let nx = rs.x, ny = rs.y, nw = rs.width, nh = rs.height;
+    if (handle.includes('l')) { nx = rs.x + dx; nw = rs.width - dx; }
+    if (handle.includes('r')) { nw = rs.width + dx; }
+    if (nw < 0) { nx += nw; nw = -nw; }
+    s.x = nx; s.y = rs.y; s.width = Math.max(1, nw); s.height = rs.height;
+  } else if (s.type === 'text') {
+    const rs = lstart.shape;
+    const tw = Math.max(20, rs.boxWidth || 40);
+    const th = Math.max(20, rs.boxHeight || 20);
+    let nx = rs.x, ny = rs.y, nw = tw, nh = th;
+    if (handle.includes('l')) { nx = rs.x + dx; nw = tw - dx; }
+    if (handle.includes('r')) { nw = tw + dx; }
+    if (handle.includes('t')) { ny = rs.y + dy; nh = th - dy; }
+    if (handle.includes('b')) { nh = th + dy; }
+    if (nw < 0) { nx += nw; nw = -nw; }
+    if (nh < 0) { ny += nh; nh = -nh; }
+    s.x = nx; s.y = ny;
+    s.boxWidth = Math.max(1, Math.round(nw));
+    s.boxHeight = Math.max(1, Math.round(nh));
+  }
+}
+
 function drawShape(s, selected, preview) {
   ctx.save();
   if (preview) ctx.globalAlpha = 0.6;
@@ -1763,6 +2071,10 @@ function drawShape(s, selected, preview) {
     ctx.stroke();
     ctx.setLineDash([]);
     s.children.forEach(function(c) { drawShape(c, false, false); });
+    // 绘制组内子图形的选中状态
+    if (selected && selectedGroupChild && _selectedGroup && _selectedGroup.id === s.id) {
+      drawChildSelection(selectedGroupChild);
+    }
     ctx.restore();
     return;
   }
@@ -1999,6 +2311,12 @@ function drawShape(s, selected, preview) {
     } else if (s.type === 'polygon' && s.points) {
       const ub = getPolygonBounds(s.points);
       ctx.strokeRect(ub.x - off, ub.y - off, ub.width + off * 2, ub.height + off * 2);
+    } else if (s.type === 'door') {
+      const dx = Math.min(s.x, s.x2) - off, dy = Math.min(s.y, s.y2) - off;
+      const dw = Math.abs(s.x2 - s.x) + off * 2, dh = Math.abs(s.y2 - s.y) + off * 2;
+      ctx.strokeRect(dx, dy, Math.max(dw, off * 2), Math.max(dh, off * 2));
+    } else if (s.type === 'window') {
+      ctx.strokeRect(s.x - off, s.y - off, s.width + off * 2, s.height + off * 2);
     }
     } // end else (not locked)
     if (selected && s.type === 'dimension' && !s.locked) {
@@ -2053,6 +2371,36 @@ function drawShape(s, selected, preview) {
           const topW = localToWorld(s.x, s.y - (s.ry || 0), s);
           ctx.beginPath();
           ctx.moveTo(topW.x, topW.y);
+          ctx.lineTo(h.x, h.y);
+          ctx.strokeStyle = '#1a73e8';
+          ctx.lineWidth = 1 / zoomLevel;
+          ctx.stroke();
+          ctx.fillStyle = '#1a73e8';
+          ctx.beginPath(); ctx.arc(h.x, h.y, hs, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillRect(h.x - hs, h.y - hs, hs * 2, hs * 2);
+          ctx.strokeRect(h.x - hs, h.y - hs, hs * 2, hs * 2);
+        }
+      }
+    } else if (s.type === 'door') {
+      const hs = 4 / zoomLevel;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = '#1a73e8';
+      ctx.lineWidth = 1.5 / zoomLevel;
+      ctx.beginPath(); ctx.arc(s.x, s.y, hs, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s.x2, s.y2, hs, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (s.type === 'window') {
+      const hs = 4 / zoomLevel;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = '#1a73e8';
+      ctx.lineWidth = 1.5 / zoomLevel;
+      for (const h of getHandles(s)) {
+        if (h.id === 'rotate') {
+          const c = shapeCenter(s);
+          const topLocal = { x: c.x, y: s.y };
+          const topWorld = s.rotation ? localToWorld(topLocal.x, topLocal.y, s) : topLocal;
+          ctx.beginPath();
+          ctx.moveTo(topWorld.x, topWorld.y);
           ctx.lineTo(h.x, h.y);
           ctx.strokeStyle = '#1a73e8';
           ctx.lineWidth = 1 / zoomLevel;
@@ -2782,16 +3130,16 @@ function showContextMenu(e, shape) {
   const isTop = idx === shapes.length - 1;
 
   const items = [
-    { label: '📋 复制', action: () => { copySelected(); hideContextMenu(); }, shortcut: 'Ctrl+C', disabled: false },
-    { label: '📄 粘贴', action: () => { pasteClipboard(); hideContextMenu(); }, shortcut: 'Ctrl+V', disabled: !clipboard.length },
+    { label: t('menu.copy'), action: () => { copySelected(); hideContextMenu(); }, shortcut: 'Ctrl+C', disabled: false },
+    { label: t('menu.paste'), action: () => { pasteClipboard(); hideContextMenu(); }, shortcut: 'Ctrl+V', disabled: !clipboard.length },
     { label: 'sep' },
-    { label: '🡅 置于顶层', action: () => moveToTop(shape), disabled: isTop },
-    { label: '🡄 上移一层', action: () => moveUp(shape), disabled: isTop },
-    { label: '🡆 下移一层', action: () => moveDown(shape), disabled: isBottom },
-    { label: '🡇 置于底层', action: () => moveToBottom(shape), disabled: isBottom },
+    { label: t('menu.bringToFront'), action: () => moveToTop(shape), disabled: isTop },
+    { label: t('menu.moveUp'), action: () => moveUp(shape), disabled: isTop },
+    { label: t('menu.moveDown'), action: () => moveDown(shape), disabled: isBottom },
+    { label: t('menu.sendToBack'), action: () => moveToBottom(shape), disabled: isBottom },
     { label: 'sep' },
-    { label: '⊞ 编组', action: () => { groupShapes(); hideContextMenu(); }, disabled: selectedIds.size < 2 },
-    { label: '⊟ 取消编组', action: () => { ungroupShapes(); hideContextMenu(); }, disabled: shape.type !== 'group' },
+    { label: t('menu.group'), action: () => { groupShapes(); hideContextMenu(); }, disabled: selectedIds.size < 2 },
+    { label: t('menu.ungroup'), action: () => { ungroupShapes(); hideContextMenu(); }, disabled: shape.type !== 'group' },
   ];
 
   contextMenu = document.createElement('div');
@@ -2833,7 +3181,9 @@ function hideContextMenu() {
 function showEmptyContextMenu(e) {
   hideContextMenu();
   const items = [
-    { label: '📄 粘贴', action: () => { pasteClipboard(); }, shortcut: 'Ctrl+V', disabled: !clipboard.length },
+    { label: t('menu.paste'), action: () => { pasteClipboard(); }, shortcut: 'Ctrl+V', disabled: !clipboard.length },
+    { label: 'sep' },
+    { label: t('menu.group'), action: () => { groupShapes(); }, shortcut: 'Ctrl+G', disabled: selectedIds.size < 2 },
   ];
   contextMenu = document.createElement('div');
   contextMenu.className = 'context-menu';
@@ -2873,12 +3223,31 @@ canvas.addEventListener('contextmenu', e => {
   const pos = getMousePos(e);
   const hit = hitTest(pos.x, pos.y);
   if (hit) {
-    selectedIds.clear();
-    selectedIds.add(hit.id);
+    // 如果右键的是已选中的组，尝试钻入子图形
+    if (hit.type === 'group' && selectedIds.has(hit.id)) {
+      const child = hitTestGroupChild(pos.x, pos.y, hit);
+      if (child) {
+        selectedGroupChild = child;
+        _selectedGroup = hit;
+        updatePropsPanel();
+        render();
+        showContextMenu(e, hit);
+        return;
+      }
+    }
+    // 如果右键的图形已在多选集合中，保留多选；否则只选中该图形
+    if (!selectedIds.has(hit.id)) {
+      selectedIds.clear();
+      selectedIds.add(hit.id);
+      selectedGroupChild = null;
+      _selectedGroup = null;
+    }
     updatePropsPanel();
     render();
     showContextMenu(e, hit);
   } else {
+    selectedGroupChild = null;
+    _selectedGroup = null;
     hideContextMenu();
     showEmptyContextMenu(e);
   }
@@ -2910,33 +3279,38 @@ function activateDialog() {
 }
 
 // ============== 初始化 ==============
-if (!loadProjectsFromStorage()) {
-  const id = 'p' + Date.now();
-  const now = new Date().toISOString();
-  projects = [{
-    id, name: '我的设计',
-    shapes: [],
-    zoomLevel: 1, panX: 0, panY: 0,
-    scaleValue: 0.5, gridSize: 20,
-    nextId: 1,
-    createdAt: now, modifiedAt: now
-  }];
-  activeProjectId = id;
-  saveProjectsToStorage();
-}
-const activeProj = getCurrentProject();
-if (activeProj) {
-  restoreProject(activeProj);
-} else if (projects.length > 0) {
-  activeProjectId = projects[0].id;
-  restoreProject(projects[0]);
-  saveProjectsToStorage();
-}
-initLicense();
-initI18n(currentLang);
-document.getElementById('menuLang').textContent = currentLang === 'zh' ? '中/EN' : 'EN/中';
-updateTrialStatus();
-updateStorageStatus();
+(async function() {
+  // 1. Check installer language BEFORE anything else
+  await checkInstallerLang();
+  // 2. Apply i18n with correct language
+  initI18n(currentLang);
+  document.getElementById('menuLang').textContent = currentLang === 'zh' ? '中/EN' : 'EN/中';
+  // 3. Load or create default project
+  if (!loadProjectsFromStorage()) {
+    const id = 'p' + Date.now();
+    const now = new Date().toISOString();
+    projects = [{
+      id, name: (I18N_DATA[currentLang] && I18N_DATA[currentLang]['project.defaultName']) || 'New Design',
+      shapes: [],
+      zoomLevel: 1, panX: 0, panY: 0,
+      scaleValue: 0.5, gridSize: 20,
+      nextId: 1,
+      createdAt: now, modifiedAt: now
+    }];
+    activeProjectId = id;
+    saveProjectsToStorage();
+  }
+  const activeProj = getCurrentProject();
+  if (activeProj) {
+    restoreProject(activeProj);
+  } else if (projects.length > 0) {
+    activeProjectId = projects[0].id;
+    restoreProject(projects[0]);
+    saveProjectsToStorage();
+  }
+  initLicense();
+  updateTrialStatus();
+  updateStorageStatus();
 // 试用过期弹窗
 if (isTrialExpired()) {
   setTimeout(function() {
@@ -2954,6 +3328,7 @@ updatePixelsPerMeter();
 resizeCanvas();
 render();
 
+})();
 // 面板折叠切换
 var panelToggleBtn = document.getElementById('btnToggleSidebar');
 var panelToggleBtnR = document.getElementById('btnToggleProps');
@@ -2981,4 +3356,27 @@ if (panelToggleBtn) {
     if (localStorage.getItem('hs_sidebar_collapsed') === '1') panelToggleBtn.click();
     if (localStorage.getItem('hs_props_collapsed') === '1') panelToggleBtnR.click();
   } catch(e) {}
+}
+// 图层面板折叠切换
+var layerToggle = document.getElementById('layerToggle');
+var layerSection = document.getElementById('layerSection');
+var layerList = document.getElementById('layerList');
+if (layerToggle) {
+  layerToggle.addEventListener('click', function(e) {
+    e.stopPropagation();
+    toggleLayerPanel();
+  });
+  document.getElementById('layerHeader').addEventListener('click', function() {
+    toggleLayerPanel();
+  });
+  // 恢复上次状态
+  try {
+    if (localStorage.getItem('hs_layer_expanded') === '1') toggleLayerPanel();
+  } catch(e) {}
+}
+function toggleLayerPanel() {
+  var expanded = layerSection.classList.toggle('expanded');
+  layerList.style.display = expanded ? '' : 'none';
+  layerToggle.textContent = expanded ? '▲' : '▼';
+  try { localStorage.setItem('hs_layer_expanded', expanded ? '1' : '0'); } catch(e) {}
 }

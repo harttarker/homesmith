@@ -1,6 +1,14 @@
 // ============== i18n 多语言 ==============
 var I18N_KEY = 'homesmith_lang';
-var currentLang = localStorage.getItem(I18N_KEY) || 'zh';
+
+function detectSystemLang() {
+  var lang = (navigator.language || navigator.userLanguage || 'en').toLowerCase();
+  // zh-CN, zh-TW, zh-HK, zh-SG, zh-MO, zh-* → zh; everything else → en
+  if (lang.indexOf('zh') === 0) return 'zh';
+  return 'en';
+}
+
+var currentLang = localStorage.getItem(I18N_KEY) || detectSystemLang();
 var translations = {};
 
 // Inline translation data — no network fetch required
@@ -43,7 +51,7 @@ var I18N_DATA = {
     "tool.door": "门",
     "tool.window": "窗户",
     "cloudSync": "云同步",
-    "cloudService": "云设置",
+    "cloudService": "云配置",
     "sync.success": "同步成功",
     "sync.failed": "同步失败",
     "sync.synced": "已同步",
@@ -101,7 +109,7 @@ var I18N_DATA = {
     "project.export": "导出项目",
     "project.import": "导入项目",
     "project.empty": "暂无项目",
-    "project.defaultName": "新房设计",
+    "project.defaultName": "我的设计",
     "project.importedName": "导入的项目",
     "project.invalidFile": "无效的项目文件：缺少 shapes 数据",
     "project.parseError": "解析项目文件失败",
@@ -135,7 +143,29 @@ var I18N_DATA = {
     "modal.cancel": "取消",
     "modal.newProject": "请输入新项目名称",
     "modal.rename": "重命名项目",
-    "modal.defaultName": "新房设计"
+    "modal.defaultName": "新房设计",
+    "menu.copy": "📋 复制",
+    "menu.paste": "📄 粘贴",
+    "menu.bringToFront": "🡅 置于顶层",
+    "menu.moveUp": "🡄 上移一层",
+    "menu.moveDown": "🡆 下移一层",
+    "menu.sendToBack": "🡇 置于底层",
+    "menu.group": "⊞ 编组",
+    "menu.ungroup": "⊟ 取消编组",
+    "proj.switchTo": "☑ 切换到此项目",
+    "proj.details": "📋 详情",
+    "proj.detailsTitle": "项目详情",
+    "proj.detailsContent": "名称：{name}\n图形数量：{count}\n创建时间：{created}\n修改时间：{modified}",
+    "proj.unknownTime": "未知",
+    "proj.rename": "✎ 重命名",
+    "proj.exportProject": "📤 导出项目",
+    "proj.importProject": "📥 导入项目",
+    "proj.delete": "🗑 删除",
+    "proj.deleteTitle": "删除项目",
+    "proj.deleteConfirm": "确定要删除项目\"{name}\"吗？此操作不可恢复。",
+    "proj.cancel": "取消",
+    "proj.deleteBtn": "删除",
+    "app.shortcutName": "房小匠"
   },
   en: {
     "app.title": "HomeSmith",
@@ -175,7 +205,7 @@ var I18N_DATA = {
     "tool.door": "Door",
     "tool.window": "Window",
     "cloudSync": "Cloud Sync",
-    "cloudService": "Cloud Settings",
+    "cloudService": "Cloud Config",
     "sync.success": "Sync Successful",
     "sync.failed": "Sync Failed",
     "sync.synced": "Synced",
@@ -267,7 +297,29 @@ var I18N_DATA = {
     "modal.cancel": "Cancel",
     "modal.newProject": "Enter new project name",
     "modal.rename": "Rename project",
-    "modal.defaultName": "New Design"
+    "modal.defaultName": "New Design",
+    "menu.copy": "📋 Copy",
+    "menu.paste": "📄 Paste",
+    "menu.bringToFront": "🡅 Bring to Front",
+    "menu.moveUp": "🡄 Move Up",
+    "menu.moveDown": "🡆 Move Down",
+    "menu.sendToBack": "🡇 Send to Back",
+    "menu.group": "⊞ Group",
+    "menu.ungroup": "⊟ Ungroup",
+    "proj.switchTo": "☑ Switch to Project",
+    "proj.details": "📋 Details",
+    "proj.detailsTitle": "Project Details",
+    "proj.detailsContent": "Name: {name}\nShape Count: {count}\nCreated: {created}\nModified: {modified}",
+    "proj.unknownTime": "Unknown",
+    "proj.rename": "✎ Rename",
+    "proj.exportProject": "📤 Export Project",
+    "proj.importProject": "📥 Import Project",
+    "proj.delete": "🗑 Delete",
+    "proj.deleteTitle": "Delete Project",
+    "proj.deleteConfirm": "Delete project \"{name}\"? This action cannot be undone.",
+    "proj.cancel": "Cancel",
+    "proj.deleteBtn": "Delete",
+    "app.shortcutName": "HomeSmith"
   }
 };
 
@@ -306,6 +358,17 @@ function setLang(lang) {
 
 function getLang() {
   return currentLang;
+}
+
+async function checkInstallerLang() {
+  try {
+    if (window.__TAURI__ && window.__TAURI__.invoke) {
+      var lang = await window.__TAURI__.invoke('getInstallerLang');
+      if (lang && (lang === 'zh' || lang === 'en') && !localStorage.getItem(I18N_KEY)) {
+        currentLang = lang;
+      }
+    }
+  } catch(e) { /* ignore, use currentLang from detectSystemLang */ }
 }
 
 function applyTranslations() {

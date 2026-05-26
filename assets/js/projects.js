@@ -250,20 +250,25 @@ function showProjectContextMenu(e, projId) {
   const isActive = projId === activeProjectId;
   const isLast = projects.length <= 1;
 
-  const items = [];
+  var locale = currentLang === 'zh' ? 'zh-CN' : 'en-US';
+  var items = [];
   if (!isActive) {
-    items.push({ label: '☑ 切换到此项目', action: () => switchProject(projId) });
+    items.push({ label: t('proj.switchTo'), action: () => switchProject(projId) });
   }
-  items.push({ label: '📋 详情', action: () => {
-    const count = (proj.shapes || []).length;
-    const created = proj.createdAt ? new Date(proj.createdAt).toLocaleString('zh-CN') : '未知';
-    const modified = proj.modifiedAt ? new Date(proj.modifiedAt).toLocaleString('zh-CN') : '未知';
-    showModal('项目详情',
-      `名称：${escapeHtml(proj.name)}\n图形数量：${count}\n创建时间：${created}\n修改时间：${modified}`,
-      [{ text: '关闭', cls: '', action: () => {} }]
+  items.push({ label: t('proj.details'), action: () => {
+    var count = (proj.shapes || []).length;
+    var created = proj.createdAt ? new Date(proj.createdAt).toLocaleString(locale) : t('proj.unknownTime');
+    var modified = proj.modifiedAt ? new Date(proj.modifiedAt).toLocaleString(locale) : t('proj.unknownTime');
+    var content = t('proj.detailsContent')
+      .replace('{name}', escapeHtml(proj.name))
+      .replace('{count}', count)
+      .replace('{created}', created)
+      .replace('{modified}', modified);
+    showModal(t('proj.detailsTitle'), content,
+      [{ text: t('modal.ok'), cls: '', action: () => {} }]
     );
   }});
-  items.push({ label: '✎ 重命名', action: () => {
+  items.push({ label: t('proj.rename'), action: () => {
     showPromptModal(t('modal.rename'), t('modal.rename'), proj.name, function(name) {
       proj.name = name;
       proj.modifiedAt = new Date().toISOString();
@@ -272,21 +277,22 @@ function showProjectContextMenu(e, projId) {
     });
   }});
   items.push({ label: 'sep' });
-  items.push({ label: '📤 导出项目', action: () => {
-    const prevActive = activeProjectId;
+  items.push({ label: t('proj.exportProject'), action: () => {
+    var prevActive = activeProjectId;
     if (!isActive) switchProject(projId);
     exportProject();
     if (!isActive) switchProject(prevActive);
   }});
-  items.push({ label: '📥 导入项目', action: () => {
+  items.push({ label: t('proj.importProject'), action: () => {
     document.getElementById('importFileInput').click();
   }});
   items.push({ label: 'sep' });
-  items.push({ label: '🗑 删除', action: () => {
+  items.push({ label: t('proj.delete'), action: () => {
     if (isLast) return;
-    showModal('删除项目', `确定要删除项目"${proj.name}"吗？此操作不可恢复。`, [
-      { text: '取消', cls: '', action: () => {} },
-      { text: '删除', cls: 'btn-danger', action: () => deleteProject(projId) }
+    var confirmMsg = t('proj.deleteConfirm').replace('{name}', proj.name);
+    showModal(t('proj.deleteTitle'), confirmMsg, [
+      { text: t('proj.cancel'), cls: '', action: () => {} },
+      { text: t('proj.deleteBtn'), cls: 'btn-danger', action: () => deleteProject(projId) }
     ]);
   }, disabled: isLast });
 

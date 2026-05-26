@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/main/core/tauri-config-schema/schema.json",
-  "productName": "房小匠 HomeSmith",
+  "productName": "HomeSmith",
   "version": "0.2.0",
   "identifier": "com.homesmith.app",
   "build": {
@@ -34,7 +34,9 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["SimpChinese", "English"]
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": true,
+        "installerHooks": "./installer.nsh"
       },
       "wix": {
         "language": ["zh-CN", "en-US"]

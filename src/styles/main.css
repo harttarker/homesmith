@@ -59,10 +59,14 @@ body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #f
 /* 工具面板 */
 .tool-panel { display: flex; flex-direction: column; padding: 8px 4px; gap: 2px; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; }
 /* 图层面板 */
-.layer-section { border-top: 1px solid #ddd; display: flex; flex-direction: column; flex: 0 0 180px; min-height: 80px; }
-.layer-header { display: flex; align-items: center; padding: 6px 8px; gap: 6px; font-size: 11px; font-weight: bold; color: #555; flex-shrink: 0; border-bottom: 1px solid #f0f0f0; }
+.layer-section { border-top: 1px solid #ddd; display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; }
+.layer-header { display: flex; align-items: center; padding: 6px 8px; gap: 6px; font-size: 11px; font-weight: bold; color: #555; flex-shrink: 0; border-bottom: 1px solid #f0f0f0; cursor: pointer; user-select: none; }
+.layer-header:hover { background: #f5f5f5; }
 .layer-header-title { flex: 1; }
 .layer-count { font-size: 10px; color: #999; background: #f0f0f0; border-radius: 8px; padding: 1px 6px; }
+.layer-toggle { font-size: 9px; color: #999; transition: transform .15s; }
+.layer-section.expanded .layer-toggle { transform: rotate(180deg); }
+.layer-section.expanded { flex: 0 0 180px; min-height: 80px; }
 .layer-list { flex: 1; overflow-y: auto; font-size: 11px; }
 .layer-item { display: flex; align-items: center; padding: 4px 8px; cursor: pointer; gap: 6px; border-bottom: 1px solid #fafafa; user-select: none; }
 .layer-item:hover { background: #f5f5f5; }
